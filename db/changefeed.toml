@@ -1,0 +1,6 @@
+[mounter]
+worker-num = 8
+[sink]
+protocol = "canal-json"
+[filter]
+rules = ["appdb.*"]

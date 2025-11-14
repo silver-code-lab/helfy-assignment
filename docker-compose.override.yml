@@ -1,0 +1,29 @@
+services:
+  pd:
+    platform: linux/amd64
+
+  tikv:
+    platform: linux/amd64
+    command:
+      - --addr=0.0.0.0:20160
+      - --advertise-addr=tikv:20160
+      - --pd=pd:2379
+      - --data-dir=/data/tikv
+      - --log-level=info
+    healthcheck:
+      test: ["CMD", "sh", "-lc", "printf '' >/dev/tcp/127.0.0.1/20160"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  tidb:
+    platform: linux/amd64
+
+  ticdc:
+    platform: linux/amd64
+
+  zookeeper:
+    platform: linux/amd64
+
+  kafka:
+    platform: linux/amd64

@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Login</title></head>
+  <body>
+    <h1>Login</h1>
+    <form id="f">
+      <input name="username" placeholder="username" required />
+      <input name="password" placeholder="password" type="password" required />
+      <button type="submit">Login</button>
+    </form>
+    <pre id="out"></pre>
+    <script>
+      const f = document.getElementById('f');
+      const out = document.getElementById('out');
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = f.username.value;
+        const password = f.password.value;
+        const r = await fetch('http://localhost:8080/login', {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ username, password })
+        });
+        const data = await r.json();
+        out.textContent = JSON.stringify(data, null, 2);
+        if (data.token) {
+          const me = await fetch('http://localhost:8080/me', {
+            headers:{'Authorization':'Bearer '+data.token}
+          });
+          out.textContent += '\n\n/me -> '+JSON.stringify(await me.json(), null, 2);
+        }
+      });
+    </script>
+  </body>
+</html>

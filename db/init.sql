@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS appdb;
+USE appdb;
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT PRIMARY KEY AUTO_RANDOM,
+  username VARCHAR(64) UNIQUE NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  token VARCHAR(512) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+INSERT IGNORE INTO users (id, username, email, password_hash)
+VALUES (1, 'admin', 'admin@local', '$2b$10$S4nQ3eZ1kKZ7k8uz4nVwYOV1o0oRk0v1q9sN8Fq7iV5LkTg9h1T4a');

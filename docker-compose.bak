@@ -1,0 +1,123 @@
+services:
+  pd:
+    image: pingcap/pd:v7.5.1
+    platform: linux/amd64
+    command:
+      - --name=pd
+      - --data-dir=/data/pd
+      - --client-urls=http://0.0.0.0:2379
+      - --peer-urls=http://0.0.0.0:2380
+      - --advertise-client-urls=http://pd:2379
+      - --advertise-peer-urls=http://pd:2380
+      - --initial-cluster=pd=http://pd:2380
+
+  tikv:
+    image: pingcap/tikv:v7.5.1
+    platform: linux/amd64
+    command: ["--pd=pd:2379"]
+    depends_on:
+      pd:
+        condition: service_started
+
+  tidb:
+    image: pingcap/tidb:v7.5.1
+    platform: linux/amd64
+    entrypoint: ["/bin/sh","-lc","until wget -qO- http://pd:2379/health >/dev/null 2>&1; do sleep 2; done; /tidb-server --store=tikv --path=pd:2379 --advertise-address=tidb --status=10080"]
+    depends_on:
+      pd:
+        condition: service_started
+      tikv:
+        condition: service_started
+    ports:
+      - "4000:4000"
+      - "10080:10080"
+
+  ticdc:
+    image: pingcap/ticdc:v7.5.1
+    platform: linux/amd64
+    command: ["/cdc","server","--addr=0.0.0.0:8300","--pd=pd:2379"]
+    depends_on:
+      tidb:
+        condition: service_started
+    ports:
+      - "8300:8300"
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.3
+    platform: linux/amd64
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.3
+    platform: linux/amd64
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+
+  cdc-changefeed:
+    image: pingcap/ticdc:v7.5.1
+    platform: linux/amd64
+    depends_on:
+      - ticdc
+      - kafka
+    entrypoint: [ "sh", "-lc" ]
+    command: |
+      sleep 15
+      /cdc cli changefeed create \
+        --server=http://ticdc:8300 \
+        --sink-uri "kafka://kafka:9092/tidb-cdc?protocol=canal-json" \
+        --changefeed-id "appdb-cdc" \
+        --config /config/changefeed.toml || true
+    volumes:
+      - ./db/changefeed.toml:/config/changefeed.toml:ro
+
+  db-init:
+    image: mysql:8.0
+    depends_on:
+      tidb:
+        condition: service_started
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    entrypoint: ["sh","-lc","until mysqladmin ping -h tidb -P 4000 --silent; do sleep 1; done; mysql -h tidb -P 4000 -u root < /docker-entrypoint-initdb.d/init.sql"]
+
+  server:
+    build: ./server
+    environment:
+      DB_HOST: tidb
+      DB_PORT: 4000
+      DB_USER: root
+      DB_PASSWORD: ""
+      DB_NAME: appdb
+      PORT: 8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      tidb:
+        condition: service_started
+      db-init:
+        condition: service_completed_successfully
+
+  client:
+    build: ./client
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
+
+  consumer:
+    build: ./consumer
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: tidb-cdc
